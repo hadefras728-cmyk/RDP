@@ -1,0 +1,54 @@
+name: RDP
+
+on: workflow_dispatch
+
+jobs:
+  secure-rdp:
+    runs-on: windows-latest
+    timeout-minutes: 3600
+
+    steps:
+    - name: Configure Core RDP Settings
+      run: |
+        # Set registry key to enable and require Network Level Authentication
+        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 1
+        Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "SecurityLayer" -Value 1
+
+        # For testing, allow any incoming connection on terminal service port (3389)
+        # Netsh advfirewall firewall add rule name="RDP-Testing" dir=in action=allow protocol=TCP localport=3389
+        
+        # Optionally set a specific computer name
+        # Rename-Computer -NewName Tendervisor-Force
+        
+    - name: Create RDP User with Secure Password
+      run: |
+        [System.Reflection.Assembly]::LoadWithPartialName("System.Web") | Out-Null
+        $charset = @(
+            [char[]](65..90),   # A-Z
+            [char[]](97..122),  # a-z
+            [char[]](48..57),   # 0-9
+            [char[]](33,35..43,45,47) # Special characters
+        )
+        $minPasswordLength = 12
+        $maxPasswordLength = 16
+        $passwordLength = Get-Random -Min $minPasswordLength -Max $maxPasswordLength
+        $password = ""
+        $password += Get-Random -InputObject $charset[0]
+        $password += Get-Random -InputObject $charset[1]
+        $password += Get-Random -InputObject $charset[2]
+        $password += Get-Random -InputObject $charset[3]
+        for($i=4; $i -lt $passwordLength; $i++) {
+            $randomCharset = Get-Random -Min 0 -Max ($charset.Count)
+            $password += Get-Random -InputObject $charset[$randomCharset]
+        }
+        $password = -join ($password | Sort-Object { Get-Random })
+        $SecurePassword = ConvertTo-SecureString -String $password -AsPlainText -Force
+        New-LocalUser -Name "User" -Password $SecurePassword -AccountNeverExpires
+        Add-LocalGroupMember -Group "Administrators" -Member "User"
+        Add-LocalGroupMember -Group "Remote Desktop Users" -Member "User"
+        
+        Write-Host "===================="
+        Write-Host "User | Password: User | Password: $password"
+        Write-Host "===================="
+        
